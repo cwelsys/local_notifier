@@ -11,6 +11,7 @@
 #include <string>
 
 #include <libnotify/notify.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 
 #define LOCAL_NOTIFIER_PLUGIN(obj)                                     \
   (G_TYPE_CHECK_INSTANCE_CAST((obj), local_notifier_plugin_get_type(), \
@@ -83,6 +84,18 @@ void _action_callback(NotifyNotification* notification,
                                   nullptr, nullptr, nullptr);
 }
 
+void _default_action_callback(NotifyNotification* notification,
+                              char* action,
+                              gpointer user_data) {
+  const char* identifier = _get_identifier(notification);
+  g_autoptr(FlValue) result_data = fl_value_new_map();
+  fl_value_set_string_take(result_data, "notificationId",
+                           fl_value_new_string(identifier));
+  fl_method_channel_invoke_method(plugin_instance->channel,
+                                  "onLocalNotificationClick", result_data,
+                                  nullptr, nullptr, nullptr);
+}
+
 static FlMethodResponse* notify(LocalNotifierPlugin* self, FlValue* args) {
   const gchar* app_name =
       fl_value_get_string(fl_value_lookup_string(args, "appName"));
@@ -92,11 +105,38 @@ static FlMethodResponse* notify(LocalNotifierPlugin* self, FlValue* args) {
   const gchar* title =
       fl_value_get_string(fl_value_lookup_string(args, "title"));
   const gchar* body = fl_value_get_string(fl_value_lookup_string(args, "body"));
+  FlValue* image_path_value = fl_value_lookup_string(args, "imagePath");
+  const gchar* image_path = image_path_value ? fl_value_get_string(image_path_value) : nullptr;
   FlValue* actions_value = fl_value_lookup_string(args, "actions");
 
+  // Determine app icon name based on environment
+  const gchar* app_icon = "bluebubbles";
+  const gchar* flatpak_id = g_getenv("FLATPAK_ID");
+  if (flatpak_id && strcmp(flatpak_id, "app.bluebubbles.BlueBubbles") == 0) {
+    app_icon = "app.bluebubbles.BlueBubbles";
+  }
+
   notify_init(app_name);
-  NotifyNotification* notification = notify_notification_new(title, body, 0);
+  NotifyNotification* notification = notify_notification_new(title, body, app_icon);
   notify_notification_set_app_name(notification, app_name);
+
+  // Set contact avatar image if provided
+  if (image_path && strlen(image_path) > 0) {
+    GError* error = nullptr;
+    GdkPixbuf* pixbuf = gdk_pixbuf_new_from_file(image_path, &error);
+    if (pixbuf) {
+      notify_notification_set_image_from_pixbuf(notification, pixbuf);
+      g_object_unref(pixbuf);
+    }
+    if (error) {
+      g_error_free(error);
+    }
+  }
+
+  // Add default action for body clicks
+  notify_notification_add_action(notification, "default", "Open",
+                                 (NotifyActionCallback)_default_action_callback,
+                                 nullptr, nullptr);
 
   for (gint i = 0; i < fl_value_get_length(actions_value); i++) {
     FlValue* action_item_value = fl_value_get_list_value(actions_value, i);

@@ -23,12 +23,17 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GTK)
 pkg_check_modules(NOTIFY IMPORTED_TARGET libnotify)
 if(NOTIFY_FOUND)
   target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::NOTIFY)
-else() 
+else()
   message(
     FATAL_ERROR
     "\n"
     "The `local_notifier` package requires libnotify-dev. See https://github.com/leanflutter/local_notifier#linux-requirements"
   )
+endif()
+
+pkg_check_modules(GDK_PIXBUF IMPORTED_TARGET gdk-pixbuf-2.0)
+if(GDK_PIXBUF_FOUND)
+  target_link_libraries(${PLUGIN_NAME} PRIVATE PkgConfig::GDK_PIXBUF)
 endif()
 
 # List of absolute paths to libraries that should be bundled with the plugin
